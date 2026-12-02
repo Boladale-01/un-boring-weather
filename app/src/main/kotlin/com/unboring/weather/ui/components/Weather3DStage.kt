@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -24,19 +25,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.unboring.weather.R
 import com.unboring.weather.model.ShaderMode
+import com.unboring.weather.model.SkinId
 import com.unboring.weather.model.WeatherCondition
 import com.unboring.weather.model.WeatherSkin
 import com.unboring.weather.ui.theme.AntonioDisplay
@@ -99,103 +106,77 @@ fun Weather3DStage(
       )
     }
 
-    // 2. 3D Sun / Moon + Sculpted Cloud Cluster + Rain/Snow (rotates & stretches with rubber-band)
-    Canvas(
+    // 2. Real Blender 3D Sun / Moon + Sculpted Blender 3D Cloud Layer
+    Box(
       modifier = Modifier
-        .fillMaxSize()
+        .align(Alignment.TopCenter)
+        .padding(top = 74.dp)
+        .size(290.dp, 230.dp)
         .graphicsLayer {
           cameraDistance = 14f * density
           rotationY = spinAngleDeg * 0.55f
           translationX = pullX * 95f
           translationY = pullY * 75f
+        },
+      contentAlignment = Alignment.Center
+    ) {
+      // Blender 3D Sun or Moon
+      if (isDay) {
+        Image(
+          painter = painterResource(id = R.drawable.asset_3d_sun),
+          contentDescription = "3D Sun",
+          contentScale = ContentScale.Fit,
+          colorFilter = if (skin.id == SkinId.GRAPHITE || skin.id == SkinId.PAPER) null
+          else ColorFilter.tint(skin.sunColor, BlendMode.Modulate),
+          modifier = Modifier
+            .size(168.dp)
+            .offset(y = (-24).dp + (sin(timeSec * 1.1f) * 3f).dp)
+        )
+      } else {
+        Image(
+          painter = painterResource(id = R.drawable.asset_3d_moon),
+          contentDescription = "3D Moon",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier
+            .size(154.dp)
+            .offset(y = (-22).dp)
+        )
+      }
+
+      // Blender 3D Cloud Cluster
+      if (cloudCover >= 10) {
+        val cloudRes = if (skin.id == SkinId.GUAVA) R.drawable.asset_3d_cloud_pink else R.drawable.asset_3d_cloud_dark
+        val sway = sin(timeSec * 0.9f) * (windSpeedMph.toFloat().coerceIn(2f, 25f) * 0.35f)
+        Image(
+          painter = painterResource(id = cloudRes),
+          contentDescription = "3D Cloud",
+          contentScale = ContentScale.Fit,
+          colorFilter = if (skin.id == SkinId.GUAVA || skin.id == SkinId.GRAPHITE || skin.id == SkinId.PAPER) null
+          else ColorFilter.tint(skin.cloudColor, BlendMode.Modulate),
+          modifier = Modifier
+            .size(240.dp, 180.dp)
+            .offset(x = sway.dp, y = 26.dp)
+            .graphicsLayer {
+              scaleX = cloudSpring
+              scaleY = cloudSpring
+            }
+        )
+      }
+    }
+
+    // 2b. Rain / Snow / Lightning Particles Overlay
+    Canvas(
+      modifier = Modifier
+        .fillMaxSize()
+        .graphicsLayer {
+          cameraDistance = 14f * density
+          rotationY = spinAngleDeg * 0.35f
+          translationX = pullX * 70f
+          translationY = pullY * 55f
         }
     ) {
       val cx = size.width * 0.5f
       val stageY = size.height * 0.23f
-
-      // Sun or Moon
-      if (isDay) {
-        val sunR = 64.dp.toPx()
-        val sunCenter = Offset(cx, stageY - 12.dp.toPx() + sin(timeSec * 1.2f) * 3.dp.toPx())
-        if (isWireframe) {
-          drawCircle(skin.sunColor, radius = sunR, center = sunCenter, style = Stroke(2.dp.toPx()))
-        } else {
-          drawCircle(
-            brush = Brush.radialGradient(
-              colors = listOf(
-                if (isNormal) Color(0xFFFF7AE0) else lerp(skin.sunColor, Color.White, 0.25f),
-                if (isNormal) Color(0xFF6B8BFF) else skin.sunColor,
-                if (isNormal) Color(0xFF3A4BFF) else lerp(skin.sunColor, Color.Black, 0.18f)
-              ),
-              center = sunCenter - Offset(sunR * 0.28f, sunR * 0.28f),
-              radius = sunR * 1.35f
-            ),
-            radius = sunR,
-            center = sunCenter
-          )
-        }
-      } else {
-        val moonR = 58.dp.toPx()
-        val moonCenter = Offset(cx, stageY - 10.dp.toPx())
-        drawCircle(Color(0xFF23252C), radius = moonR, center = moonCenter)
-        val litWidth = cos(2.0 * PI * moonPhaseFraction).toFloat()
-        drawArc(
-          color = Color(0xFFF2F4FA),
-          startAngle = if (moonPhaseFraction < 0.5) -90f else 90f,
-          sweepAngle = 180f,
-          useCenter = true,
-          topLeft = Offset(moonCenter.x - moonR, moonCenter.y - moonR),
-          size = Size(moonR * 2f, moonR * 2f)
-        )
-        if (litWidth > 0f) {
-          drawOval(
-            color = Color(0xFF23252C),
-            topLeft = Offset(moonCenter.x - moonR * litWidth, moonCenter.y - moonR),
-            size = Size(moonR * 2f * litWidth, moonR * 2f)
-          )
-        }
-      }
-
-      // Sculpted Blender-style Cloud Cluster (matching Figma proportions!)
-      if (cloudCover >= 10) {
-        val rng = Random(cloudSeed * 997 + cloudCover)
-        val jitterX = (rng.nextFloat() - 0.5f) * 14.dp.toPx()
-        val darken = if (condition == WeatherCondition.THUNDERSTORM) 0.58f else 1f
-        val baseCloud = Color(
-          (skin.cloudColor.red * darken).coerceIn(0f, 1f),
-          (skin.cloudColor.green * darken).coerceIn(0f, 1f),
-          (skin.cloudColor.blue * darken).coerceIn(0f, 1f),
-          1f
-        )
-        val puffs = listOf(
-          Triple(-54.dp.toPx(), 18.dp.toPx(), 46.dp.toPx()),
-          Triple(56.dp.toPx(), 20.dp.toPx(), 44.dp.toPx()),
-          Triple(2.dp.toPx(), 8.dp.toPx(), 56.dp.toPx()),
-          Triple(-20.dp.toPx(), -8.dp.toPx(), 36.dp.toPx())
-        )
-        puffs.forEachIndexed { idx, (ox, oy, r) ->
-          val sway = sin(timeSec * 1.1f + idx) * (windSpeedMph.toFloat().coerceIn(2f, 25f) * 0.25f)
-          val center = Offset(cx + ox + jitterX + sway, stageY + 28.dp.toPx() + oy)
-          val rad = r * cloudSpring
-          if (isWireframe) {
-            drawCircle(baseCloud, radius = rad, center = center, style = Stroke(2.dp.toPx()))
-          } else {
-            drawCircle(
-              brush = Brush.radialGradient(
-                colors = listOf(
-                  if (isNormal) Color(0xFF80FFB5) else lerp(baseCloud, Color.White, if (isMetallic) 0.35f else 0.14f),
-                  if (isNormal) Color(0xFF5CE1E6) else baseCloud,
-                  if (isNormal) Color(0xFF426BFF) else lerp(baseCloud, Color.Black, 0.28f)
-                ),
-                center = center - Offset(rad * 0.3f, rad * 0.32f),
-                radius = rad * 1.3f
-              ),
-              radius = rad,
-              center = center
-            )
-          }
-        }
-      }
 
       // 3D Raindrop Capsules with Specular Highlights / Snow / Lightning
       val isSnow = condition == WeatherCondition.SNOW

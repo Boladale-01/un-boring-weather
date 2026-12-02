@@ -69,6 +69,7 @@ import com.unboring.weather.ui.components.MoonDetailPanel
 import com.unboring.weather.ui.components.PlayTheWeatherBar
 import com.unboring.weather.ui.components.PrecipDetailPanel
 import com.unboring.weather.ui.components.SkinsAndProSheet
+import com.unboring.weather.ui.components.UpdateDialog
 import com.unboring.weather.ui.components.Weather3DStage
 import com.unboring.weather.ui.components.formatTemp
 import com.unboring.weather.ui.theme.AtkinsonMono
@@ -324,7 +325,7 @@ fun MainScreen(
             fontSize = 11.sp,
             fontWeight = FontWeight.Black,
             fontFamily = FontFamily.Monospace,
-            modifier = Modifier.clickable { viewModel.installUpdate() }
+            modifier = Modifier.clickable { viewModel.openUpdateDialog() }
           )
         }
 
@@ -424,6 +425,10 @@ fun MainScreen(
           rawPullX = 0f; rawPullY = 0f
           showMenuSheet = false
         }
+        MenuActionRow("Check for Updates", "v${com.unboring.weather.BuildConfig.VERSION_NAME}") {
+          showMenuSheet = false
+          viewModel.checkUpdatesManually()
+        }
         Spacer(modifier = Modifier.height(14.dp))
       }
     }
@@ -454,6 +459,22 @@ fun MainScreen(
       },
       onDismiss = { showLocationSheet = false }
     )
+  }
+
+  if (state.showUpdateDialog) {
+    state.availableUpdate?.let { rel ->
+      UpdateDialog(
+        release = rel,
+        isDownloading = state.isUpdating,
+        progress = state.updateProgress,
+        isDownloaded = state.updateDownloaded,
+        errorMsg = state.updateError,
+        onDownload = viewModel::downloadUpdate,
+        onInstall = viewModel::installUpdateNow,
+        onSkip = viewModel::skipUpdate,
+        onDismiss = viewModel::dismissUpdateDialog
+      )
+    }
   }
 }
 

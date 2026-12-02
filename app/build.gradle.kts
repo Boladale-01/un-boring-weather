@@ -11,8 +11,8 @@ android {
     applicationId = "com.unboring.weather"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (project.findProperty("versionCode")?.toString()?.toIntOrNull()) ?: 1
+    versionName = (project.findProperty("versionName")?.toString()) ?: "1.0.0"
   }
 
   buildTypes {
@@ -28,7 +28,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

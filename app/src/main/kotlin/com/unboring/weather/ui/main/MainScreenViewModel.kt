@@ -35,7 +35,11 @@ data class WeatherUiState(
   val isLoading: Boolean = false,
   val modelSource: WeatherModelSource = WeatherModelSource.BEST_MATCH,
   val availableUpdate: AppReleaseInfo? = null,
-  val isUpdating: Boolean = false
+  val showUpdateDialog: Boolean = false,
+  val isUpdating: Boolean = false,
+  val updateProgress: Int = 0,
+  val updateDownloaded: Boolean = false,
+  val updateError: String? = null
 )
 
 class MainScreenViewModel(application: Application) : AndroidViewModel(application) {
@@ -69,21 +73,67 @@ class MainScreenViewModel(application: Application) : AndroidViewModel(applicati
     audio.enabled = licenseManager.soundEnabled
     loadWeather(initialLocation)
     viewModelScope.launch {
-      val update = appUpdater.checkForUpdate()
+      val update = appUpdater.checkForUpdate(forceCheck = false)
       if (update != null) {
-        _uiState.update { it.copy(availableUpdate = update) }
+        _uiState.update { it.copy(availableUpdate = update, showUpdateDialog = true) }
       }
     }
   }
 
-  fun installUpdate() {
+  fun checkUpdatesManually() {
+    haptics.buttonClick()
+    viewModelScope.launch {
+      val update = appUpdater.checkForUpdate(forceCheck = true)
+      if (update != null) {
+        _uiState.update {
+          it.copy(
+            availableUpdate = update,
+            showUpdateDialog = true,
+            updateDownloaded = false,
+            updateProgress = 0,
+            updateError = null
+          )
+        }
+      }
+    }
+  }
+
+  fun openUpdateDialog() {
+    _uiState.update { it.copy(showUpdateDialog = true) }
+  }
+
+  fun dismissUpdateDialog() {
+    _uiState.update { it.copy(showUpdateDialog = false) }
+  }
+
+  fun skipUpdate() {
+    val tag = _uiState.value.availableUpdate?.tagName ?: return
+    appUpdater.skipVersion(tag)
+    _uiState.update { it.copy(showUpdateDialog = false, availableUpdate = null) }
+  }
+
+  fun downloadUpdate() {
     val info = _uiState.value.availableUpdate ?: return
     if (_uiState.value.isUpdating) return
-    _uiState.update { it.copy(isUpdating = true) }
+    _uiState.update { it.copy(isUpdating = true, updateProgress = 0, updateError = null) }
     viewModelScope.launch {
-      appUpdater.downloadAndInstall(info.apkDownloadUrl)
-      _uiState.update { it.copy(isUpdating = false) }
+      val res = appUpdater.downloadApkWithProgress(info.apkDownloadUrl) { pct ->
+        _uiState.update { it.copy(updateProgress = pct) }
+      }
+      res.fold(
+        onSuccess = {
+          _uiState.update { it.copy(isUpdating = false, updateDownloaded = true, updateProgress = 100) }
+          appUpdater.installDownloadedApk()
+        },
+        onFailure = { e ->
+          _uiState.update { it.copy(isUpdating = false, updateError = e.message ?: "Download failed") }
+        }
+      )
     }
+  }
+
+  fun installUpdateNow() {
+    appUpdater.installDownloadedApk()
   }
 
   fun loadWeather(location: WeatherLocation) {
